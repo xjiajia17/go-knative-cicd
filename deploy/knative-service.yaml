@@ -25,7 +25,7 @@ spec:
       imagePullSecrets:
         - name: swr-cred
       containers:
-        # 这个 image 值会被 kustomization.yaml 里的 images 覆盖，
+        # 这个 image 值会被 kustomization.yaml 里的 images 覆盖，这个知识占位符
         # CI 发版时只改 kustomization.yaml 的 newTag，不动本文件。
         - image: swr.cn-southwest-2.myhuaweicloud.com/bendi/go-knative-cicd:v0.1.0
           ports:
