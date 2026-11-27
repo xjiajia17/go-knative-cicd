@@ -2,6 +2,11 @@
 
 基于本项目集群（minikube + Istio）整理的 Knative Serving 核心知识。
 
+相关文档：
+
+- [Argo CD 知识文档](./argocd-knowledge.md) —— GitOps 发布链路
+- [Prometheus 知识文档](./prometheus-knowledge.md) —— 监控指标采集
+
 ---
 
 ## 一、GitHub Actions 触发机制
@@ -461,92 +466,7 @@ kubectl delete deploy net-istio-controller net-istio-webhook -n knative-serving
 
 ---
 
-## 十一、Argo CD 组件架构（对比 K8s）
-
-### 集群实际 Pod（`argocd` 命名空间，版本 v3.6.1）
-
-| Pod | 副本数 | 层级 |
-|---|---|---|
-| argocd-application-controller | 1（StatefulSet） | 控制面 |
-| argocd-server | 1 | 控制面 |
-| argocd-repo-server | 1 | 控制面 |
-| argocd-redis | 1 | 支撑 |
-| argocd-dex-server | 1 | 支撑 |
-| argocd-applicationset-controller | 1 | 支撑 |
-| argocd-notifications-controller | 1 | 支撑 |
-
-### 控制面（类比 K8s Master）
-
-| Argo CD 组件 | 类比 K8s | 作用 |
-|---|---|---|
-| **argocd-server** | kube-apiserver | API 入口 + Web UI + CLI 后端。`argocd app create` 或点 UI 按钮都打到它 |
-| **argocd-application-controller** | kube-controller-manager | **核心调谐器**。不断对比 "Git 期望状态 vs 集群实际状态"，发现差异就同步。StatefulSet |
-| **argocd-repo-server** | 无直接对应（GitOps 特有） | **渲染引擎**。克隆 Git 仓库、跑 `kustomize build`/`helm template`，把 manifest 渲染出来 |
-
-**关键差异**：K8s 的"期望状态"存在 etcd，Argo CD 的"期望状态"存在 **Git**。这就是 GitOps 的本质。
-
-### 支撑组件（类比 K8s 的 scheduler / admission / auth）
-
-| Argo CD 组件 | 类比 K8s | 作用 | 必需？ |
-|---|---|---|---|
-| **argocd-redis** | etcd（缓存层面） | 缓存 Application 状态、repo 元数据，减少重复计算 | ✅ 必需 |
-| **argocd-dex-server** | OIDC 认证 | SSO 单点登录（GitHub/Google OAuth）。用 token 登录就是它管的 | ⚪ 可选 |
-| **argocd-applicationset-controller** | 无（批量场景） | 从一个模板批量生成多个 Application（多集群/多环境） | ⚪ 可选 |
-| **argocd-notifications-controller** | 无（告警场景） | 同步成功/失败时发 Slack/邮件/Webhook | ⚪ 可选 |
-
-### 核心 CRD
-
-| CRD | 作用 | 类比 |
-|---|---|---|
-| **applications.argoproj.io** | 一个应用的期望状态定义 | 像 Deployment——声明式 |
-| **appprojects.argoproj.io** | 项目组，权限/资源白名单边界 | 像 Namespace + RBAC |
-| **applicationsets.argoproj.io** | Application 的生成模板 | 像 Deployment 生成 ReplicaSet |
-
-### 同步流程
-
-```
-git push 到 main
-    ↓
-argocd-application-controller 轮询（默认 3 分钟）
-    ↓
-通知 argocd-repo-server：渲染 deploy/ 目录
-    ↓
-repo-server 克隆 Git + kustomize build → 得到最终 manifest
-    ↓
-application-controller 对比：Git 渲染结果 vs 集群 live 状态
-    ↓
-发现差异 → syncPolicy.automated 触发同步
-    ↓
-kubectl apply 到目标集群（demo 命名空间）
-    ↓
-Knative controller 接手 → 新 Revision → 新 Pod
-```
-
-### application.yaml 关键字段
-
-| 字段 | 作用 |
-|---|---|
-| `path: deploy` | 指向 kustomization.yaml 所在目录 |
-| `prune: true` | Git 是真相源，删了就真删 |
-| `selfHeal: true` | 防止有人 `kubectl edit` 绕过 GitOps |
-| `finalizers` | 删 Application 时级联删它管的集群资源 |
-| `ignoreDifferences: /spec/traffic` | 忽略 Knative 自动填的流量字段，避免无限 OutOfSync |
-
-### 一句话总结
-
-| 维度 | K8s | Argo CD |
-|---|---|---|
-| 期望状态存哪 | etcd | **Git** |
-| 谁做调谐 | kube-controller-manager | **application-controller** |
-| 谁做渲染 | （无，直接 apply） | **repo-server**（跑 kustomize/helm） |
-| API 入口 | kube-apiserver | **argocd-server** |
-| 怎么声明意图 | kubectl apply | **git push** |
-
-**Argo CD = 一个"以 Git 为 etcd"的 K8s 控制器**：application-controller 是它的大脑，repo-server 是它的翻译官，argocd-server 是它的门面。
-
----
-
-## 十二、集群环境说明
+## 十一、集群环境说明
 
 - **K8s**：minikube（Apple Silicon，arm64）
 - **网络层**：Istio（非 Kourier/Contour），sidecar 以 native initContainer 模式注入
